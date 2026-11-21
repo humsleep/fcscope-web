@@ -12,7 +12,9 @@
     "crons": [
       "0 18 * * *",  // ranker-snapshot — 매일 KST 03:00
       "0 12 * * SUN",  // push-weekly   — 일요일 KST 21:00
-      "0 9 * * FRI"    // push-meta     — 금요일 KST 18:00
+      "0 9 * * FRI",   // push-meta     — 금요일 KST 18:00
+      "0 9 * * *",     // push-new-season — 매일 KST 18:00 (목요일 점검 뒤 새 클래스)
+      "0 14 * * *"     // push-favorites  — 매일 KST 23:00
     ]
   },
   "vars": {

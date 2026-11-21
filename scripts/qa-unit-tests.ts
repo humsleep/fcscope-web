@@ -49,7 +49,7 @@ import { parseSort, parseTypes, isBotUA, hotScore, rankHot, resolveReplyParent, 
 import type { Squad } from '../lib/squad/store';
 import { isOuidLookupNotFound, MATCH_ID_RE } from '../lib/nexon/errors';
 import { containsBannedWords, findBannedTerm } from '../lib/community/moderation';
-import { APNS_PRODUCTION, APNS_SANDBOX, apnsHost, deadTokenDecision, isDeadToken } from '../lib/push/policy';
+import { APNS_PRODUCTION, APNS_SANDBOX, apnsHost, deadTokenDecision, isDeadToken, commentRecipients, favoriteHighlight, newSeasons } from '../lib/push/policy';
 import { cleanDeviceText, sanitizeFavorites } from '../lib/push/device-input';
 
 let pass = 0;
@@ -1241,4 +1241,27 @@ void (async () => {
   const shot = (result: number) => ({ result } as unknown as import('../lib/nexon/types').ShootDetail);
   eq(detectGoalCode([{ shots: [3, 3, 1, 2, 2].map(shot), goals: 3 }, { shots: [3, 3, 1, 1, 1, 1, 2].map(shot), goals: 2 }]), 3, 'detectGoalCode: 자책골 경기에서도 3');
   eq(detectGoalCode([{ shots: [1, 2].map(shot), goals: 0 }]), 3, 'detectGoalCode: 무득점 경기는 3(아무 슛도 골로 칠하지 않음)');
+}
+
+// ── 푸시: 댓글 수신자 · 즐겨찾기 하이라이트 · 새 클래스 ──
+{
+  eq(commentRecipients('me', 'me', null), [], 'comment: 내 글에 내 댓글은 알림 없음');
+  eq(commentRecipients('a', 'b', null), ['b'], 'comment: 글쓴이');
+  eq(commentRecipients('a', 'b', 'c'), ['b', 'c'], 'comment: 답글은 원 댓글 작성자도');
+  eq(commentRecipients('a', 'b', 'b'), ['b'], 'comment: 글쓴이 = 원 댓글 작성자면 1번');
+  eq(commentRecipients('a', 'b', 'a'), ['b'], 'comment: 내 댓글에 내 답글은 나 제외');
+
+  const now = Date.parse('2026-11-20T14:00:00Z');
+  const at = (hAgo: number, result: '승' | '무' | '패') => ({ matchDate: new Date(now - hAgo * 3_600_000).toISOString().replace('Z', ''), result });
+  eq(favoriteHighlight([at(1, '승'), at(2, '승'), at(3, '승'), at(4, '패')], now), { kind: 'streak', streak: 3 }, 'fav: 3연승');
+  eq(favoriteHighlight([at(30, '승'), at(31, '승'), at(32, '승')], now), null, 'fav: 최신 경기가 24시간 전이면 없음(어제 연승 재발송 금지)');
+  eq(favoriteHighlight([at(1, '승'), at(2, '패'), at(3, '승'), at(4, '패'), at(5, '무')], now), { kind: 'busy', games: 5, win: 2, lose: 2 }, 'fav: 하루 5경기');
+  eq(favoriteHighlight([at(1, '승'), at(2, '패'), at(30, '승'), at(31, '패'), at(32, '무')], now), null, 'fav: 24시간 안 2경기는 없음');
+  eq(favoriteHighlight([], now), null, 'fav: 경기 없음');
+
+  const s = (id: number) => ({ seasonId: id, className: `S${id}` });
+  eq(newSeasons([s(1), s(2)], new Set()), { fresh: [s(1), s(2)], notify: false }, 'season: 첫 실행은 기록만');
+  eq(newSeasons([s(1), s(2), s(3)], new Set([1, 2])), { fresh: [s(3)], notify: true }, 'season: 새 클래스 1개 알림');
+  eq(newSeasons([s(1)], new Set([1])), { fresh: [], notify: false }, 'season: 변화 없음');
+  eq(newSeasons([1, 2, 3, 4, 5, 6, 7].map(s), new Set([1])).notify, false, 'season: 한 번에 6개 넘게 새로 보이면 이상 — 알리지 않음');
 }

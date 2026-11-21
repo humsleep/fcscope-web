@@ -13,7 +13,7 @@ export function cronAuthorized(req: Request): boolean {
 
 interface DeviceRow { token: string; nickname: string | null; user_id: string | null; favorites: string[]; weekly_opt: boolean; meta_opt: boolean }
 
-export async function loadDevices(filter: 'weekly' | 'meta'): Promise<DeviceRow[]> {
+export async function loadDevices(filter: 'weekly' | 'meta' | 'favorites'): Promise<DeviceRow[]> {
   const db = getAdmin();
   if (!db) return [];
   // 상한(5000)을 넘으면 최근에 앱을 연 기기부터 — 순서 없이 자르면 활성 사용자가 빠질 수 있다.
@@ -24,7 +24,10 @@ export async function loadDevices(filter: 'weekly' | 'meta'): Promise<DeviceRow[
     .eq('platform', 'ios')
     .order('last_seen', { ascending: false })
     .limit(5000);
-  q = filter === 'weekly' ? q.eq('weekly_opt', true).not('nickname', 'is', null) : q.eq('meta_opt', true);
+  // 즐겨찾기 알림은 따로 끄는 설정이 없다 — 앱 알림 권한을 끄면 토큰이 없어진다
+  q = filter === 'weekly' ? q.eq('weekly_opt', true).not('nickname', 'is', null)
+    : filter === 'meta' ? q.eq('meta_opt', true)
+    : q.neq('favorites', '{}');
   const { data } = await q;
   return (data as DeviceRow[]) ?? [];
 }

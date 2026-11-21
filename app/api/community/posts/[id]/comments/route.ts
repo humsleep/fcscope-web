@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { shortId } from '@/lib/community/posts';
 import { MODERATION_MESSAGE, containsBannedWords } from '@/lib/community/moderation';
 import { isMissingSchema, resolveReplyParent } from '@/lib/community/v2';
+import { notifyComment } from '@/lib/push/comment';
 
 const BODY_MAX = 1000;
 
@@ -108,6 +109,12 @@ export async function POST(
       );
     return NextResponse.json({ error: '등록에 실패했습니다.' }, { status: 500 });
   }
+  // 응답 뒤에 알림 — 댓글 등록을 APNs 왕복만큼 늦추지 않는다
+  after(() =>
+    notifyComment({ postId, commenterId: user.id, commenterNick: profile.nickname, parentId: parent_id, body }).catch((e) =>
+      console.error('[push] comment', e instanceof Error ? e.message : String(e))
+    )
+  );
   return NextResponse.json({ ok: true, id, parent_id });
 }
 

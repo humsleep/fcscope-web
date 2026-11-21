@@ -27,6 +27,8 @@ const ROUTES: Record<string, string> = {
   '0 12 * * 7': '/api/cron/push-weekly',
   '0 9 * * fri': '/api/cron/push-meta',
   '0 9 * * 5': '/api/cron/push-meta',
+  '0 9 * * *': '/api/cron/push-new-season',
+  '0 14 * * *': '/api/cron/push-favorites',
 };
 
 export default {
