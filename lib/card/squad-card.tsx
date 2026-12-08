@@ -44,7 +44,6 @@ function seasonIdOf(spid: number): number {
 async function toDataUri(url: string): Promise<string | null> {
   try {
     const res = await fetch(url, {
-      next: { revalidate: 604800 },
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) return null;

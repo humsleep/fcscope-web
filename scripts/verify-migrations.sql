@@ -106,7 +106,13 @@ with checks(migration, object, ok) as (values
 
   -- 0024 comment_count 숨김 제외
   ('0024 comment_count_hidden', 'trigger community_comments_count_hidden',
-    exists(select 1 from pg_trigger where tgname = 'community_comments_count_hidden' and not tgisinternal))
+    exists(select 1 from pg_trigger where tgname = 'community_comments_count_hidden' and not tgisinternal)),
+
+  -- 0026·0027 match_cache 정리 인덱스 + 용량 안전장치
+  ('0026 match_cache_idx', 'index match_cache_created_at_idx',
+    exists(select 1 from pg_indexes where schemaname='public' and indexname='match_cache_created_at_idx')),
+  ('0027 db_size_guard',   'function match_cache_guard',  to_regprocedure('public.match_cache_guard()') is not null),
+  ('0027 db_size_guard',   'function db_size_bytes',      to_regprocedure('public.db_size_bytes()') is not null)
 )
 select
   case when ok then '✅ OK' else '❌ 미실행' end as status,

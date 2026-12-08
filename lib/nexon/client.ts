@@ -2,6 +2,11 @@ import 'server-only';
 
 import { isNexonPaused } from './pause';
 import { nexonSemaphore } from './semaphore';
+import { TtlCache } from '@/lib/ttl-cache';
+
+// Next 데이터 캐시(= Workers KV)를 쓰지 않는다. 검색 1회가 KV 에 30번 넘게 써서 무료 한도(하루 1,000회)가
+// 매일 바닥났고, 그러면 배포까지 막혔다(2026-12-08). 경기 상세는 match_cache(DB)가 이미 보관한다.
+const memory = new TtlCache(500);
 
 const BASE = 'https://open.api.nexon.com';
 
@@ -52,8 +57,8 @@ export function isPaused(err: unknown): boolean {
   return err instanceof NexonApiError && err.code === 'PAUSED';
 }
 
-/** 캐시 정책: 초 단위 revalidate 또는 불변 데이터(match-detail)용 'immutable' */
-type CachePolicy = number | 'immutable';
+/** 인스턴스 메모리에 보관할 초. 0 이면 보관하지 않는다. */
+type CachePolicy = number;
 
 export function nexonFetch<T>(
   path: string,
@@ -75,15 +80,16 @@ export function nexonFetch<T>(
       if (v !== undefined) url.searchParams.set(k, String(v));
     }
 
+    const hit = memory.get(url.href);
+    if (hit !== undefined) return JSON.parse(hit) as T;
+
     // 행 걸린 소켓 하나가 인스턴스 큐 전체를 동결시키지 않도록 per-request 타임아웃
     let res: Response;
     try {
       res = await fetch(url, {
         headers: { 'x-nxopen-api-key': key },
         signal: AbortSignal.timeout(8000),
-        ...(cachePolicy === 'immutable'
-          ? { cache: 'force-cache' as const }
-          : { next: { revalidate: cachePolicy } }),
+        cache: 'no-store',
       });
     } catch (err) {
       if ((err as Error)?.name === 'TimeoutError' || (err as Error)?.name === 'AbortError') {
@@ -109,7 +115,11 @@ export function nexonFetch<T>(
       throw new NexonApiError(message, res.status, code);
     }
 
-    return res.json() as Promise<T>;
+    if (cachePolicy === 0) return res.json() as Promise<T>;
+    const text = await res.text();
+    const parsed = JSON.parse(text) as T;
+    memory.set(url.href, text, cachePolicy);
+    return parsed;
   };
 
   // kill-switch는 세마포어 '진입 전'에 검사한다(임계경로에 Supabase 왕복을 넣지 않음).

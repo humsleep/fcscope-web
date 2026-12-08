@@ -52,6 +52,8 @@ import { containsBannedWords, findBannedTerm } from '../lib/community/moderation
 import { APNS_PRODUCTION, APNS_SANDBOX, apnsHost, deadTokenDecision, isDeadToken, commentRecipients, favoriteHighlight, newSeasons } from '../lib/push/policy';
 import { cleanDeviceText, sanitizeFavorites } from '../lib/push/device-input';
 import { createClient } from '@supabase/supabase-js';
+import { TtlCache } from '../lib/ttl-cache';
+import { dbHealth, DB_ALERT_BYTES } from '../lib/health';
 import { pruneMatchCache, MATCH_CACHE_KEEP_DAYS } from '../lib/nexon/match-cache-retention';
 
 let pass = 0;
@@ -1216,6 +1218,21 @@ section('community attach');
   // 메타 표에서 첨부·배틀 키는 빠진다(구버전 앱이 "attach_kind" 행을 그리지 않게)
   eq(publicMetaEntries({ ...stored, squad_b: 'abc' }), [['budget', '3천억']], 'attach: publicMetaEntries 숨김');
   eq(pickAttachMeta({ ...stored, squad_b: 'x' }), { attach_kind: 'versus', attach_me: '보엠', attach_with: '팔디', attach_mode: '50' }, 'attach: 수정 시 보존 키');
+}
+
+// ── 메모리 캐시 · 장애 감지 ──
+{
+  const c = new TtlCache(2);
+  c.set('a', '1', 10, 0);
+  eq(c.get('a', 9_999), '1', 'ttl: 만료 전');
+  eq(c.get('a', 10_000), undefined, 'ttl: 만료');
+  c.set('a', '1', 10, 0); c.set('b', '2', 10, 0); c.set('a', '3', 10, 0); c.set('c', '4', 10, 0);
+  eq([c.get('a', 1), c.get('b', 1), c.get('c', 1)], ['3', undefined, '4'], 'ttl: 가득 차면 오래된 것부터');
+
+  eq(dbHealth(null), 'db_down', 'health: DB 미설정');
+  eq(dbHealth({ data: null, error: { message: '402' } }), 'db_down', 'health: DB 차단');
+  eq(dbHealth({ data: 100, error: null }), 'ok', 'health: 정상');
+  eq(dbHealth({ data: DB_ALERT_BYTES + 1, error: null }), 'db_nearly_full', 'health: 용량 임박');
 }
 
 // ── match_cache 정리: 실제 supabase-js 요청을 가짜 PostgREST 로 받아 본다 ──

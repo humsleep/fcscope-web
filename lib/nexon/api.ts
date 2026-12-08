@@ -36,13 +36,13 @@ export function getUserMatches(
   return nexonFetch<string[]>(
     'user/match',
     { ouid, matchtype, offset, limit },
-    60
+    0 // 전적 갱신 버튼이 바로 반영되게
   );
 }
 
-/** 매치 상세 — 경기 결과는 불변이므로 영구 캐시 */
+/** 매치 상세 — 보관은 match_cache(lib/nexon/cached.ts)가 한다 */
 export function getMatchDetail(matchid: string): Promise<MatchDetail> {
-  return nexonFetch<MatchDetail>('match-detail', { matchid }, 'immutable');
+  return nexonFetch<MatchDetail>('match-detail', { matchid }, 0);
 }
 
 /**

@@ -71,7 +71,7 @@ export async function GET(
   if (!url) return new Response('not found', { status: 404 });
 
   try {
-    const res = await fetch(url, { next: { revalidate: 31536000 } });
+    const res = await fetch(url); // Next 캐시(KV)에 이미지를 쌓지 않는다
     if (res.ok) {
       return new Response(res.body, {
         headers: {
