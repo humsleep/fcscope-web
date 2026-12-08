@@ -2,6 +2,7 @@ import { getAdmin } from '@/lib/supabase/admin';
 import { getRankerStatsCached, kstToday, rankerKey } from '@/lib/nexon/ranker';
 import { getRankerStats } from '@/lib/nexon/api';
 import { unpackMatchDetail } from '@/lib/nexon/pack';
+import { pruneMatchCache } from '@/lib/nexon/match-cache-retention';
 import { popularCombosCounted } from '@/lib/nexon/popular-combos';
 
 export const dynamic = 'force-dynamic';
@@ -32,6 +33,15 @@ export async function GET(req: Request) {
 
   const summary: Record<string, number> = {};
   const probes: Record<string, string> = {};
+  const retention: Record<string, number> = {};
+
+  // 랭커 집계보다 먼저 — 집계가 CPU·시간 한도로 죽어도 용량 정리는 끝나 있어야 한다.
+  try {
+    retention.match_cache_deleted = await pruneMatchCache(db);
+  } catch (err) {
+    retention.match_cache_deleted = -1;
+    console.error('[ranker-snapshot] match_cache 정리 실패', err);
+  }
 
   for (const matchtype of MATCH_TYPES) {
     let rows: { payload: unknown }[] = [];
@@ -125,37 +135,7 @@ export async function GET(req: Request) {
   // 보관기간 정리 — 캐시 테이블 무한 증가 방지(Disk + 무료 500MB 한도 + IO).
   // 핫패스는 최근 매치/스냅샷만 읽으므로 오래된 행은 삭제해도 안전
   // (오래된 매치는 조회 시 넥슨에서 재캐시됨). best-effort, 실패해도 크론 성공.
-  const retention: Record<string, number> = {};
   const day = 24 * 60 * 60 * 1000;
-  // match_cache 보관기간 90일 → 30일.
-  // 실측(2026-09-04) 1,663MB / 31만 행까지 자라 디스크 IO 장애를 두 차례 유발했다.
-  // 오래된 매치는 조회 시 넥슨에서 재캐시되므로 삭제해도 기능 손실이 없다.
-  //
-  // ⚠️ 한 번에 지우면 WAL 이 폭증한다(과거 WAL 디스크 천장 크래시 이력).
-  //    5,000행씩 나눠 지우고, 한 실행당 상한을 둬 며칠에 걸쳐 수렴시킨다.
-  try {
-    const cutoff = new Date(Date.now() - 30 * day).toISOString();
-    const BATCH = 5_000;
-    const MAX_PER_RUN = 50_000;
-    let deleted = 0;
-    while (deleted < MAX_PER_RUN) {
-      const { data: doomed } = await db
-        .from('match_cache')
-        .select('match_id')
-        .lt('match_date', cutoff)
-        .limit(BATCH);
-      const ids = (doomed ?? []).map((r) => r.match_id as string);
-      if (ids.length === 0) break;
-      const { error } = await db.from('match_cache').delete().in('match_id', ids);
-      if (error) break;
-      deleted += ids.length;
-      if (ids.length < BATCH) break;
-      await new Promise((r) => setTimeout(r, 200)); // 체크포인트 숨돌리기
-    }
-    retention.match_cache_deleted = deleted;
-  } catch {
-    retention.match_cache_deleted = -1;
-  }
   try {
     const snapCutoff = new Date(Date.now() - 60 * day)
       .toISOString()
@@ -194,7 +174,7 @@ export async function GET(req: Request) {
   }
 
   // app_events — 앱 익명 사용 기록. 재방문·공유 통계는 최근 30일 위주로 본다.
-  // match_cache 와 같은 이유로 한 번에 지우지 않는다(WAL 폭증). id(identity) 구간으로 잘라
+  // 한 번에 지우면 WAL 이 폭증하므로 나눠 지운다. id(identity) 구간으로 잘라
   // 한 문장이 최대 BATCH 행만 건드리게 하고, 실행당 반복 상한을 둬 며칠에 걸쳐 수렴시킨다.
   // (in(id 목록) 대신 구간을 쓰는 건 5,000개 id 가 URL 에 실리지 않게 하기 위해서다.)
   try {
@@ -226,7 +206,7 @@ export async function GET(req: Request) {
     retention.app_events_deleted = -1;
   }
 
-  // Vercel 로그에서 바로 볼 수 있게 남긴다(비밀값 없음).
-  console.log('[ranker-snapshot]', JSON.stringify({ warmed: summary, probes }));
+  // Workers 로그에서 바로 볼 수 있게 남긴다(비밀값 없음).
+  console.log('[ranker-snapshot]', JSON.stringify({ warmed: summary, probes, retention }));
   return Response.json({ ok: true, warmed: summary, probes, retention });
 }

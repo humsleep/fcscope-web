@@ -51,6 +51,8 @@ import { isOuidLookupNotFound, MATCH_ID_RE } from '../lib/nexon/errors';
 import { containsBannedWords, findBannedTerm } from '../lib/community/moderation';
 import { APNS_PRODUCTION, APNS_SANDBOX, apnsHost, deadTokenDecision, isDeadToken, commentRecipients, favoriteHighlight, newSeasons } from '../lib/push/policy';
 import { cleanDeviceText, sanitizeFavorites } from '../lib/push/device-input';
+import { createClient } from '@supabase/supabase-js';
+import { pruneMatchCache, MATCH_CACHE_KEEP_DAYS } from '../lib/nexon/match-cache-retention';
 
 let pass = 0;
 const fails: string[] = [];
@@ -1215,6 +1217,56 @@ section('community attach');
   eq(publicMetaEntries({ ...stored, squad_b: 'abc' }), [['budget', '3천억']], 'attach: publicMetaEntries 숨김');
   eq(pickAttachMeta({ ...stored, squad_b: 'x' }), { attach_kind: 'versus', attach_me: '보엠', attach_with: '팔디', attach_mode: '50' }, 'attach: 수정 시 보존 키');
 }
+
+// ── match_cache 정리: 실제 supabase-js 요청을 가짜 PostgREST 로 받아 본다 ──
+asyncTests.push({
+  name: 'pruneMatchCache',
+  run: async () => {
+    const HOUR = 3_600_000;
+    const now = Date.parse('2026-12-08T18:00:00Z');
+    const cutoff = now - MATCH_CACHE_KEEP_DAYS * 24 * HOUR;
+    let rows: number[] = [];
+    let maxUrl = 0;
+    let calls = 0;
+    let failDelete = false;
+    let maxRows = Infinity;
+    const fake = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls++;
+      maxUrl = Math.max(maxUrl, url.href.length);
+      const lt = Date.parse(url.searchParams.get('created_at')!.replace('lt.', ''));
+      const hit = rows.filter((r) => r < lt).sort((a, b) => a - b);
+      if (init?.method === 'DELETE') {
+        if (failDelete || hit.length > maxRows) return Response.json({ message: 'boom' }, { status: 500 });
+        rows = rows.filter((r) => r >= lt);
+        return new Response(null, { status: 204, headers: { 'content-range': `*/${hit.length}` } });
+      }
+      return Response.json(hit.slice(0, 1).map((r) => ({ created_at: new Date(r).toISOString() })));
+    };
+    const db = createClient('http://db.test', 'k', { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fake as typeof fetch } });
+
+    // 하루치(5,000행) + 남겨야 할 행(cutoff 정각 포함)
+    rows = [...Array.from({ length: 5000 }, (_, i) => cutoff - 24 * HOUR + i * 17_000), cutoff, now];
+    eq(await pruneMatchCache(db, now), 5000, 'prune: 하루치 전부 삭제');
+    eq(rows, [cutoff, now], 'prune: 보관 기간 안은 남김');
+    eq(maxUrl < 500, true, 'prune: 행이 많아도 URL 이 짧다');
+    eq(await pruneMatchCache(db, now), 0, 'prune: 지울 것 없음');
+
+    // 밀린 30일치: 한 번에 이틀치씩 줄고 외부 호출은 12개 이하
+    rows = Array.from({ length: 30 * 24 }, (_, i) => cutoff - (i + 1) * HOUR);
+    calls = 0;
+    eq(await pruneMatchCache(db, now), 48, 'prune: 실행당 이틀치');
+    eq(calls, 12, 'prune: 외부 호출 상한');
+
+    // 8시간 구간은 시간 초과, 2시간 구간은 성공 → 줄여서 진행한다
+    rows = Array.from({ length: 24 }, (_, i) => cutoff - (i + 1) * HOUR);
+    maxRows = 3;
+    eq(await pruneMatchCache(db, now), 10, 'prune: 큰 구간이 실패하면 줄여서 진행');
+
+    failDelete = true;
+    eq(await pruneMatchCache(db, now).then(() => 'ok', () => 'throw'), 'throw', 'prune: DB 오류를 숨기지 않음');
+  },
+});
 
 // ── 결과 ─────────────────────────────────────────────────────
 // 등록된 비동기 테스트를 모두 돌린 뒤 집계한다.

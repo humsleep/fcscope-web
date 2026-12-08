@@ -45,6 +45,8 @@ export async function GET(
       const s = summarizeMatch(d, ouid);
       if (s) summaries.push(s);
     }
+    // 캐시에서 빠진 경기만 있으면 "0%" 로 그리지 않는다.
+    if (ids.length > 0 && summaries.length === 0) return new Response("no cached matches", { status: 404 });
     const rec = aggregate(summaries);
     const score = recentScore(summaries);
     const tier = scoreTier(score);
