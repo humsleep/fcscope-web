@@ -11,7 +11,7 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ matchId: string }> }
 ) {
-  // 캐시 미스 시 넥슨 호출 + match_cache 쓰기 유발 — 임의 matchId 반복 조회 방어
+  // 캐시 미스 시 넥슨 호출 유발 — 임의 matchId 반복 조회 방어
   const rl = limitNexonFanout(req.headers, "card");
   if (!rl.ok)
     return new Response("rate limited", {
@@ -23,7 +23,7 @@ export async function GET(
   const me = new URL(req.url).searchParams.get("me") ?? undefined;
 
   try {
-    const detail = await getMatchDetailCached(matchId);
+    const detail = await getMatchDetailCached(matchId, "noStore");
     const info = detail.matchInfo ?? [];
     if (info.length === 0) return new Response("no data", { status: 404 });
 

@@ -1,4 +1,5 @@
 import { getRecentMatchDetails } from "@/lib/nexon/recent";
+import type { MatchCacheMode } from "@/lib/nexon/cached";
 import {
   aggregateReport,
   reportInsights,
@@ -24,20 +25,20 @@ const TONE_ICON: Record<Insight["tone"], string> = {
 export default async function ReportSection({
   ouid,
   matchType,
-  cacheOnly = false,
+  cacheMode,
 }: {
   ouid: string;
   matchType: number;
-  cacheOnly?: boolean;
+  cacheMode: MatchCacheMode;
 }) {
   // getRecentMatchDetails(React cache)로 HeroBadges·타 섹션과 요청 내 조회 공유
-  const { listOk, details } = await getRecentMatchDetails(ouid, matchType, MATCH_COUNT, cacheOnly);
+  const { listOk, matchIds, details } = await getRecentMatchDetails(ouid, matchType, MATCH_COUNT, cacheMode);
   const report = aggregateReport(details, ouid);
 
   if (report.played === 0) {
     return (
       <div className="panel mt-4 px-6 py-14 text-center text-sm text-muted">
-        {listOk
+        {listOk && (matchIds.length === 0 || details.length > 0)
           ? "이 매치 유형에는 분석할 경기가 없어요. 위의 다른 매치 유형 탭을 확인해 보세요."
           : "넥슨 조회가 일시적으로 원활하지 않아 경기를 불러오지 못했어요. 잠시 후 새로고침해 주세요."}
       </div>

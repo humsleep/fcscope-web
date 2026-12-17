@@ -3,7 +3,6 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 import { limitNexonFanout } from "@/lib/security/rate-limit";
-import { isBot } from "@/lib/security/bot";
 import SearchForm from "@/app/components/SearchForm";
 import { DEMO_NICKNAME } from "@/lib/demo";
 import { getMaxDivisions, getOuid, getUserBasic } from "@/lib/nexon/api";
@@ -23,6 +22,7 @@ import ShareCardButton from "@/app/components/ShareCardButton";
 import RefreshButton from "@/app/components/RefreshButton";
 import FavoriteButton from "@/app/components/FavoriteButton";
 import { getRecentMatchDetails } from "@/lib/nexon/recent";
+import { webCacheMode, type MatchCacheMode } from "@/lib/nexon/cached";
 import { computeMatchPerfStats, diagnoseMatchPerf } from "@/lib/match/diagnosis";
 import { streakLabel, hasStreakHighlight } from "@/lib/nexon/streak-card";
 import { weeklyRecap } from "@/lib/nexon/weekly";
@@ -76,9 +76,8 @@ export default async function UserPage({
   }
   // 넥슨 팬아웃(매치 30건 + 배지 + 등급)을 유발하는 SSR — IP rate limit 선차단
   const hdrs = await headers();
-  // 크롤러는 캐시된 경기만 렌더한다 — 크롤 1회당 넥슨 30콜 + match_cache 쓰기를 0 으로.
-  // sitemap 에 오르는 닉네임은 search_log(사람 검색만 기록)에서 오므로 대개 캐시가 이미 있다.
-  const cacheOnly = isBot(hdrs.get("user-agent"));
+  // 웹 조회는 match_cache 에 저장하지 않고, 크롤러는 캐시된 경기만 렌더한다(넥슨 0콜).
+  const cacheMode = webCacheMode(hdrs.get("user-agent"));
   const rl = limitNexonFanout(hdrs, "user-page");
   if (!rl.ok) return <TooManyRequests nickname={nickname} />;
   const matchType =
@@ -202,7 +201,8 @@ export default async function UserPage({
           </div>
         }
       >
-        <HeroBadges ouid={ouid} nickname={basic.nickname} cacheOnly={cacheOnly} />
+        {/* 배지는 늘 공식경기 30판을 쓴다. 다른 탭에서 새로 받으면 60판이 돼 Workers 외부 호출 50개 한도를 넘는다. */}
+        <HeroBadges ouid={ouid} nickname={basic.nickname} cacheMode={matchType === 50 ? cacheMode : "cacheOnly"} />
       </Suspense>
 
       {/* 매치 종류 탭 + 이적시장 진입 — 모바일에서도 한 줄 유지(넘치면 가로 스크롤) */}
@@ -256,19 +256,19 @@ export default async function UserPage({
 
       {activeView === "squad" ? (
         <Suspense key={`sq-${ouid}-${matchType}`} fallback={<SquadSkeleton />}>
-          <SquadSection ouid={ouid} matchType={matchType} nickname={basic.nickname} cacheOnly={cacheOnly} />
+          <SquadSection ouid={ouid} matchType={matchType} nickname={basic.nickname} cacheMode={cacheMode} />
         </Suspense>
       ) : activeView === "style" ? (
         <Suspense key={`st-${ouid}-${matchType}`} fallback={<SquadSkeleton />}>
-          <PlaystyleSection ouid={ouid} matchType={matchType} cacheOnly={cacheOnly} />
+          <PlaystyleSection ouid={ouid} matchType={matchType} cacheMode={cacheMode} />
         </Suspense>
       ) : activeView === "report" ? (
         <Suspense key={`rp-${ouid}-${matchType}`} fallback={<SquadSkeleton />}>
-          <ReportSection ouid={ouid} matchType={matchType} cacheOnly={cacheOnly} />
+          <ReportSection ouid={ouid} matchType={matchType} cacheMode={cacheMode} />
         </Suspense>
       ) : (
         <Suspense key={`${ouid}-${matchType}`} fallback={<MatchSkeleton />}>
-          <MatchSection ouid={ouid} matchType={matchType} nickname={basic.nickname} cacheOnly={cacheOnly} />
+          <MatchSection ouid={ouid} matchType={matchType} nickname={basic.nickname} cacheMode={cacheMode} />
         </Suspense>
       )}
 
@@ -298,19 +298,19 @@ async function MatchSection({
   ouid,
   matchType,
   nickname,
-  cacheOnly,
+  cacheMode,
 }: {
   ouid: string;
   matchType: number;
   nickname: string;
-  cacheOnly: boolean;
+  cacheMode: MatchCacheMode;
 }) {
   // 히어로 배지(공식경기)와 같은 요청이면 React cache()로 넥슨 호출 공유
   const { listOk, matchIds, details } = await getRecentMatchDetails(
     ouid,
     matchType,
     MATCH_COUNT,
-    cacheOnly
+    cacheMode
   );
   const summaries: MatchSummary[] = [];
   for (const d of details) {
@@ -321,7 +321,7 @@ async function MatchSection({
   if (summaries.length === 0) {
     return (
       <div className="panel mt-4 px-6 py-10 text-center text-sm text-muted">
-        {listOk
+        {listOk && matchIds.length === 0
           ? "최근 경기 기록이 없습니다."
           : "넥슨 조회가 일시적으로 원활하지 않아 경기 목록을 불러오지 못했어요. 잠시 후 새로고침해 주세요."}
       </div>

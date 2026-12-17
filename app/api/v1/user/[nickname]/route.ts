@@ -60,7 +60,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ nickname
     return ok({ profile: { ouid, nickname: basic.nickname, level: basic.level, divisions: divisionCards } });
   }
 
-  const recent = await getRecentMatchDetails(ouid, matchType, MATCH_COUNT).catch(() => null);
+  const recent = await getRecentMatchDetails(ouid, matchType, MATCH_COUNT, 'store').catch(() => null);
 
   const summaries: MatchSummary[] = [];
   if (recent) {

@@ -22,6 +22,8 @@ export async function isNexonPaused(): Promise<boolean> {
   if (cached && now - cached.at < TTL_MS) return cached.paused;
 
   let paused = cached?.paused ?? false; // 조회 실패 시 마지막 알려진 값 유지(초기엔 false)
+  // 조회 전에 시각부터 갱신한다 — 동시에 부른 넥슨 호출 30개가 저마다 DB 를 조회하면 호출 한도를 넘는다.
+  cached = { paused, at: now };
   const db = getAdmin();
   if (db) {
     // 서킷 브레이커 경유 — DB 불통 시 res=null → 마지막 알려진 값 유지(fail-open).

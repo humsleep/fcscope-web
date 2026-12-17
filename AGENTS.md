@@ -62,8 +62,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - **match-detail은 불변 데이터** → matchId 기준 영구 캐시 (Supabase `match_cache`)
   - payload는 **배열 패킹**해서 저장한다(`lib/nexon/pack.ts`). JSON 키 이름이 용량의 74%였다.
     `unpackMatchDetail`이 구 저장분(객체)도 읽으므로 마이그레이션은 필요 없다.
-  - **크롤러 요청은 캐시 전용**(`cacheOnly`) — 크롤 1회당 넥슨 30콜 + 쓰기가 0이 된다.
-    공유 카드 라우트도 동일(링크 미리보기 봇이 반복 요청하므로).
+  - **웹(페이지·공유 카드)은 저장하지 않는다**(`webCacheMode`). 저장은 앱 API·크론만 한다.
+    브라우저로 위장한 크롤러가 DB 를 2.7GB 로 채워 로그인까지 막혔다(2026-12).
+  - **크롤러 요청은 캐시 전용**(`cacheOnly`) — 크롤 1회당 넥슨 30콜이 0이 된다.
 - **넥슨 API 레이트리밋 대응** — 무제한 병렬 금지. **인스턴스당 동시 3 상한**(`lib/nexon/semaphore.ts`).
   과거 "순차 큐잉"이던 것을 2026-09-05 라이브 실측으로 조정했다: 실제 30경기 워크로드에서
   동시 1은 약 9,000ms, **동시 3은 2,883ms이고 비200 응답 0건**. 429를 한 번이라도 보면

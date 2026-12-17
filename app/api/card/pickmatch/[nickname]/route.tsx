@@ -1,5 +1,5 @@
 import { getOuid, getUserMatches } from "@/lib/nexon/api";
-import { getMatchDetailsBatch } from "@/lib/nexon/cached";
+import { getMatchDetailsBatch, webCacheMode } from "@/lib/nexon/cached";
 import { aggregatePlayers } from "@/lib/nexon/player-stats";
 import { loadPicks, topPickIdsByLine, isTopPick } from "@/lib/meta/picks";
 import { renderCard } from "@/lib/card/render";
@@ -43,9 +43,8 @@ export async function GET(
     const ids = await getUserMatches(ouid, matchType, MATCH_COUNT).catch(
       () => [] as string[]
     );
-    // 캐시 전용 — 카드는 링크 미리보기 봇이 반복 요청한다. 공유 직전 페이지 조회로
-    // 이미 캐시가 채워져 있어 넥슨 재조회(최대 20콜)가 불필요하다.
-    const details = await getMatchDetailsBatch(ids, true);
+    // 웹 조회는 캐시에 남지 않으므로 사람이 누르면 넥슨에서 받는다. 링크 미리보기 봇은 캐시만.
+    const details = await getMatchDetailsBatch(ids, webCacheMode(req.headers.get("user-agent")));
     const players = aggregatePlayers(details, ouid)
       .filter((p) => p.games >= MIN_GAMES)
       .slice(0, MAX_CARDS);

@@ -1,5 +1,5 @@
 import { getOuid, getUserBasic, getUserMatches } from "@/lib/nexon/api";
-import { getMatchDetailsBatch } from "@/lib/nexon/cached";
+import { getMatchDetailsBatch, webCacheMode } from "@/lib/nexon/cached";
 import { summarizeMatch, topRivals, pickNemesis, type MatchSummary, type Rival } from "@/lib/nexon/summary";
 import { renderCard } from "@/lib/card/render";
 import { limitNexonFanout } from "@/lib/security/rate-limit";
@@ -59,15 +59,16 @@ export async function GET(
     const basic = await getUserBasic(ouid);
 
     const ids = await getUserMatches(ouid, 50, 30) /* 앱·페이지와 같은 30경기 */.catch(() => [] as string[]);
-    // 캐시 전용 — 카드는 링크 미리보기 봇이 반복 요청한다. 공유 직전 페이지 조회로
-    // 이미 캐시가 채워져 있어 넥슨 재조회(최대 20콜)가 불필요하다.
-    const details = await getMatchDetailsBatch(ids, true);
+    // 웹 조회는 캐시에 남지 않으므로 사람이 누르면 넥슨에서 받는다. 링크 미리보기 봇은 캐시만.
+    const details = await getMatchDetailsBatch(ids, webCacheMode(req.headers.get("user-agent")));
     const summaries: MatchSummary[] = [];
     for (const d of details) {
       const s = summarizeMatch(d, ouid);
       if (s) summaries.push(s);
     }
 
+    // 캐시에 없을 뿐인데 "기록 없음" 카드를 하루 동안 캐시시키지 않는다.
+    if (ids.length > 0 && summaries.length === 0) return new Response("no cached matches", { status: 404 });
     const rival = pickRival(topRivals(summaries), vs);
 
     // 라이벌이 없으면(2회 이상 만난 상대 없음) 안내형 카드

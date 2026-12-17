@@ -41,8 +41,8 @@ export async function loadPicks(
   const hit = picksMemo.get(key);
   if (hit && now - hit.at < PICKS_TTL_MS) return hit.val;
   const val = await loadPicksUncached(matchType, withDelta);
-  // 콜드/에러(date=null)는 캐시하지 않아 다음 요청에서 재시도
-  if (val.date !== null) picksMemo.set(key, { at: now, val });
+  // 콜드/에러(날짜나 행이 빔)는 캐시하지 않아 다음 요청에서 재시도
+  if (val.date !== null && val.byLine.size > 0) picksMemo.set(key, { at: now, val });
   return val;
 }
 
@@ -135,7 +135,12 @@ async function loadPicksUncached(
     // 크론이 사용 횟수(usage)를 붙인 날을 우선한다. 자정(KST) 직후엔 오늘 날짜 행이 유저 조회분(usage 없음)뿐이라
     // 그날을 고르면 순위가 matchCount(늘 20) 순 = 무의미해지고 전부 NEW 로 떴다(2026-09-20 실측).
     const loaded: PickRow[][] = [];
-    for (let i = 0; i < candidates.length; i++) loaded.push(await rowsForDate(candidates[i]));
+    for (const cand of candidates) {
+      const rows = await rowsForDate(cand);
+      loaded.push(rows);
+      // 전일 비교가 없으면 채택일만 있으면 된다(외부 호출 절약).
+      if (!withDelta && hasUsage(rows) && rows.length >= MIN_ROWS) break;
+    }
     let chosenIdx = loaded.findIndex((rows) => hasUsage(rows) && rows.length >= MIN_ROWS);
     if (chosenIdx < 0) chosenIdx = loaded.findIndex((rows) => hasUsage(rows));
     if (chosenIdx < 0) {

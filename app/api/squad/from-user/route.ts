@@ -44,7 +44,7 @@ export async function GET(req: Request) {
   try {
     const ouid = await getOuid(nickname);
     const matchIds = await getUserMatches(ouid, MATCH_TYPE, MATCH_COUNT);
-    const details = await getMatchDetailsBatch(matchIds);
+    const details = await getMatchDetailsBatch(matchIds, "store");
 
     // 최신 경기부터: 선발 11명이 온전히 잡힌 첫 경기를 채택, 없으면 가장 많이 잡힌 경기
     let lineup: MatchPlayer[] = [];

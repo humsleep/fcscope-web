@@ -54,6 +54,7 @@ import { cleanDeviceText, sanitizeFavorites } from '../lib/push/device-input';
 import { createClient } from '@supabase/supabase-js';
 import { TtlCache } from '../lib/ttl-cache';
 import { dbHealth, DB_ALERT_BYTES } from '../lib/health';
+import { getMatchDetailCached, getMatchDetailsBatch, webCacheMode } from '../lib/nexon/cached';
 import { pruneMatchCache, MATCH_CACHE_KEEP_DAYS } from '../lib/nexon/match-cache-retention';
 
 let pass = 0;
@@ -1282,6 +1283,50 @@ asyncTests.push({
 
     failDelete = true;
     eq(await pruneMatchCache(db, now).then(() => 'ok', () => 'throw'), 'throw', 'prune: DB 오류를 숨기지 않음');
+  },
+});
+
+// ── match_cache 모드: 웹은 저장하지 않고, 크롤러는 넥슨을 부르지 않는다 ──
+asyncTests.push({
+  name: 'matchCacheMode',
+  run: async () => {
+    const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0 Safari/537.36';
+    eq(webCacheMode(chrome), 'noStore', 'mode: 브라우저는 저장 안 함');
+    eq(webCacheMode(null), 'noStore', 'mode: UA 없음도 저장 안 함');
+    eq(webCacheMode('Googlebot/2.1'), 'cacheOnly', 'mode: 크롤러는 캐시만');
+
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://db.test';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'k';
+    process.env.NEXON_API_KEY = 'k';
+    let writes = 0;
+    let nexon = 0;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.hostname === 'open.api.nexon.com') {
+        nexon++;
+        return Response.json(mkMatch(url.searchParams.get('matchid')!, 1, 0));
+      }
+      if (init?.method === 'POST' && url.pathname.endsWith('/match_cache')) {
+        writes++;
+        return new Response(null, { status: 201 });
+      }
+      return Response.json([]);
+    }) as typeof fetch;
+    const count = async (run: () => Promise<unknown>) => {
+      writes = nexon = 0;
+      await run();
+      return { writes, nexon };
+    };
+    try {
+      eq(await count(() => getMatchDetailsBatch(['a', 'b'], 'store')), { writes: 1, nexon: 2 }, 'mode: 앱 배치는 저장');
+      eq(await count(() => getMatchDetailsBatch(['a', 'b'], 'noStore')), { writes: 0, nexon: 2 }, 'mode: 웹 배치는 저장 안 함');
+      eq(await count(() => getMatchDetailsBatch(['a', 'b'], 'cacheOnly')), { writes: 0, nexon: 0 }, 'mode: 크롤러 배치는 넥슨 0콜');
+      eq(await count(() => getMatchDetailCached('a', 'store')), { writes: 1, nexon: 1 }, 'mode: 앱 단건은 저장');
+      eq(await count(() => getMatchDetailCached('a', 'noStore')), { writes: 0, nexon: 1 }, 'mode: 웹 단건은 저장 안 함');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   },
 });
 

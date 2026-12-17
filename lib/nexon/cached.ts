@@ -6,6 +6,23 @@ import { getMatchDetail } from './api';
 import { slimMatchDetail } from './slim';
 import { packMatchDetail, unpackMatchDetail } from './pack';
 import type { MatchDetail } from './types';
+import { isBot } from '@/lib/security/bot';
+
+/**
+ * - `store`: 캐시 미스를 넥슨에서 받아 저장한다(앱 API·크론).
+ * - `noStore`: 넥슨에서 받되 저장하지 않는다(웹).
+ * - `cacheOnly`: 캐시에 있는 것만 쓴다(크롤러).
+ * 기본값을 두지 않는다 — 웹에서 빠뜨리면 다시 DB 가 찬다.
+ */
+export type MatchCacheMode = 'store' | 'noStore' | 'cacheOnly';
+
+/**
+ * 웹 요청의 캐시 모드. 웹은 저장하지 않는다 — 일반 브라우저로 위장한 크롤러가 프로필을 하루
+ * 수천 개씩 열어 match_cache 가 2.7GB 로 불었고 Supabase 가 로그인까지 막았다(2026-12).
+ */
+export function webCacheMode(userAgent: string | null | undefined): MatchCacheMode {
+  return isBot(userAgent) ? 'cacheOnly' : 'noStore';
+}
 
 function toIso(raw: string): string {
   return raw.endsWith('Z') || raw.includes('+') ? raw : `${raw}Z`;
@@ -23,7 +40,8 @@ function toIso(raw: string): string {
  * 컬럼째 제거한다(마이그레이션 0019).
  */
 export async function getMatchDetailCached(
-  matchid: string
+  matchid: string,
+  mode: Exclude<MatchCacheMode, 'cacheOnly'>
 ): Promise<MatchDetail> {
   const db = getAdmin();
 
@@ -38,7 +56,7 @@ export async function getMatchDetailCached(
 
   const detail = await getMatchDetail(matchid);
 
-  if (db) {
+  if (db && mode === 'store') {
     await guardDb(() =>
       db.from('match_cache').upsert(
         {
@@ -61,12 +79,11 @@ export async function getMatchDetailCached(
  * 반환은 입력 id 순서 유지(최신순), 조회 실패 건은 제외.
  */
 /**
- * @param cacheOnly true 면 캐시 미스를 넥슨에서 가져오지 않는다(크롤러용).
- *                  넥슨 팬아웃과 match_cache 쓰기를 둘 다 0 으로 만든다.
+ * @param mode `cacheOnly` 는 넥슨 팬아웃과 match_cache 쓰기를 둘 다 0 으로 만든다.
  */
 export async function getMatchDetailsBatch(
   ids: string[],
-  cacheOnly = false
+  mode: MatchCacheMode
 ): Promise<MatchDetail[]> {
   if (ids.length === 0) return [];
 
@@ -84,7 +101,7 @@ export async function getMatchDetailsBatch(
     }
   }
 
-  const misses = cacheOnly ? [] : ids.filter((id) => !byId.has(id));
+  const misses = mode === 'cacheOnly' ? [] : ids.filter((id) => !byId.has(id));
   const fetched: MatchDetail[] = [];
 
   // 넥슨 호출은 nexonFetch 순차 큐가 직렬화하므로 allSettled로 한 번에 예약해도 안전
@@ -97,7 +114,7 @@ export async function getMatchDetailsBatch(
     // 개별 실패(닉네임 변경 반영 대기 등)는 조용히 제외
   }
 
-  if (db && fetched.length > 0) {
+  if (db && mode === 'store' && fetched.length > 0) {
     await guardDb(() =>
       db.from('match_cache').upsert(
         fetched.map((d) => ({

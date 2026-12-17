@@ -1,6 +1,7 @@
 import PlayerImage from "@/app/components/PlayerImage";
 import Link from "next/link";
 import { getRecentMatchDetails } from "@/lib/nexon/recent";
+import type { MatchCacheMode } from "@/lib/nexon/cached";
 import { getPositionLabel } from "@/lib/nexon/meta";
 import { aggregatePlayers, type PlayerAggregate } from "@/lib/nexon/player-stats";
 import { getPlayerNames } from "@/lib/nexon/players";
@@ -20,23 +21,25 @@ export default async function SquadSection({
   ouid,
   matchType,
   nickname,
-  cacheOnly = false,
+  cacheMode,
 }: {
   ouid: string;
   matchType: number;
   nickname: string;
-  cacheOnly?: boolean;
+  cacheMode: MatchCacheMode;
 }) {
   // HeroBadges와 동일 요청 내에서 getRecentMatchDetails(React cache)로 공유 →
   // 기본 탭(type=50) 뷰에서 매치 목록·상세 배치 조회 중복(넥슨+Supabase)을 0으로.
-  const { details } = await getRecentMatchDetails(ouid, matchType, MATCH_COUNT, cacheOnly);
+  const { listOk, matchIds, details } = await getRecentMatchDetails(ouid, matchType, MATCH_COUNT, cacheMode);
   const all = aggregatePlayers(details, ouid);
   const players = all.filter((p) => p.games >= MIN_GAMES).slice(0, MAX_CARDS);
 
   if (players.length === 0) {
     return (
       <div className="panel mt-4 px-6 py-14 text-center text-sm text-muted">
-        {details.length === 0
+        {details.length === 0 && (!listOk || matchIds.length > 0)
+          ? "넥슨 조회가 일시적으로 원활하지 않아 경기를 불러오지 못했어요. 잠시 후 새로고침해 주세요."
+          : details.length === 0
           ? "이 매치 유형에는 최근 경기 기록이 없어요. 위의 다른 매치 유형 탭을 확인해 보세요."
           : `선수 성적표를 만들 표본이 부족해요. (${MIN_GAMES}경기 이상 출전 선수 없음)`}
       </div>

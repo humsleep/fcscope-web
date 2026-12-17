@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     try {
       const ouid = await getOuid(nickname);
       const ids = await getUserMatches(ouid, MATCH_TYPE, MATCH_COUNT);
-      const details = await getMatchDetailsBatch(ids);
+      const details = await getMatchDetailsBatch(ids, 'store');
       allDetails.push(...details);
       results.push({ nickname, ok: true, matches: details.length });
     } catch (err) {

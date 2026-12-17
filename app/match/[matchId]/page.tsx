@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import PlayerImage from "@/app/components/PlayerImage";
+import { headers } from "next/headers";
 import Link from "next/link";
 import ShotMap, { detectGoalCode, type ShotMapShot } from "@/app/components/ShotMap";
 import VerdictStamp from "@/app/components/VerdictStamp";
@@ -8,8 +9,9 @@ import { verdictFromMatch } from "@/lib/verdict";
 import { teamRating } from "@/lib/nexon/rating";
 import { goalMinute } from "@/lib/nexon/goal-time";
 import { formatMatchDate } from "@/lib/format";
-import { NexonApiError, isNotConfigured } from "@/lib/nexon/client";
-import { getMatchDetailCached } from "@/lib/nexon/cached";
+import { NexonApiError, isNotConfigured, isRateLimited } from "@/lib/nexon/client";
+import { getMatchDetailCached, getMatchDetailsBatch, webCacheMode } from "@/lib/nexon/cached";
+import { limitNexonFanout } from "@/lib/security/rate-limit";
 import { getMatchTypeName, getPositionLabel } from "@/lib/nexon/meta";
 import { getPlayerNames } from "@/lib/nexon/players";
 import { SITE_URL } from "@/lib/site";
@@ -50,15 +52,23 @@ export default async function MatchPage({
 }) {
   const [{ matchId }, { me }] = await Promise.all([params, searchParams]);
 
+  const hdrs = await headers();
+  if (!limitNexonFanout(hdrs, "match-page").ok)
+    return <MatchError err={new NexonApiError("rate limited", 429, "RATE_LIMITED")} />;
+
   let detail;
   try {
-    detail = await getMatchDetailCached(matchId);
+    const mode = webCacheMode(hdrs.get("user-agent"));
+    detail =
+      mode === "cacheOnly"
+        ? (await getMatchDetailsBatch([matchId], mode))[0]
+        : await getMatchDetailCached(matchId, "noStore");
   } catch (err) {
     return <MatchError err={err} />;
   }
 
-  const info = detail.matchInfo ?? [];
-  if (info.length === 0) return <MatchError err={null} />;
+  const info = detail?.matchInfo ?? [];
+  if (!detail || info.length === 0) return <MatchError err={null} />;
 
   const mine = info.find((e) => e.ouid === me) ?? info[0];
   const opp = info.find((e) => e !== mine) ?? null;
@@ -351,7 +361,9 @@ function MatchError({ err }: { err: unknown }) {
           ? "서비스 준비 중입니다"
           : notFound
             ? "매치를 찾을 수 없어요"
-            : "매치 정보를 불러올 수 없어요"}
+            : isRateLimited(err)
+              ? "지금 조회 요청이 많아요"
+              : "매치 정보를 불러올 수 없어요"}
       </h1>
       <p className="mt-2 text-sm text-muted">
         {notConfigured

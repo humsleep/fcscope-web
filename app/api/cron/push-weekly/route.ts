@@ -30,7 +30,7 @@ export async function GET(req: Request) {
     try {
       const ouid = await getOuid(nick);
       const ids = await getUserMatches(ouid, 50, 30); // 앱 전적과 같은 30경기 — 숫자가 어긋나지 않게
-      const details = await getMatchDetailsBatch(ids);
+      const details = await getMatchDetailsBatch(ids, 'store');
       const summaries = details.map((d) => summarizeMatch(d, ouid)).filter((m): m is MatchSummary => m !== null);
       const w = weeklyRecap(summaries);
       if (w.games < 3) { skipped++; continue; }

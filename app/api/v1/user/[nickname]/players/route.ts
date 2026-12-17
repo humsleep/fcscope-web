@@ -25,7 +25,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ nickname
   const matchType = MATCH_TABS.find((t) => t.type === typeParam)?.type ?? MATCH_TABS[0].type;
   try {
     const ouid = await getOuid(nickname);
-    const { details } = await getRecentMatchDetails(ouid, matchType, 30);
+    const { details } = await getRecentMatchDetails(ouid, matchType, 30, 'store');
     const all = aggregatePlayers(details, ouid);
     const players = all.filter((p) => p.games >= MIN_GAMES).slice(0, MAX_CARDS);
 

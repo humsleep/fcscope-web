@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   for (const [lower, nick] of nicks) {
     try {
       const ouid = await getOuid(nick);
-      const details = await getMatchDetailsBatch(await getUserMatches(ouid, 50, 10));
+      const details = await getMatchDetailsBatch(await getUserMatches(ouid, 50, 10), 'store');
       const h = favoriteHighlight(details.map((d) => summarizeMatch(d, ouid)).filter((m): m is MatchSummary => m !== null));
       if (h) hl.set(lower, h);
     } catch {

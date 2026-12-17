@@ -64,7 +64,7 @@ export default async function OgImage({
     // 배치 + 캐시 전용으로 DB 1왕복·넥슨 0콜. 캐시가 비면 요약 없이 등급/레벨만 그린다.
     const ids = await getUserMatches(ouid, 50, 10).catch(() => [] as string[]);
     const summaries: MatchSummary[] = [];
-    for (const detail of await getMatchDetailsBatch(ids, true)) {
+    for (const detail of await getMatchDetailsBatch(ids, "cacheOnly")) {
       const s = summarizeMatch(detail, ouid);
       if (s) summaries.push(s);
     }

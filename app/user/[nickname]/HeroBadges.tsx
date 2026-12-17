@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getRecentMatchDetails } from "@/lib/nexon/recent";
+import type { MatchCacheMode } from "@/lib/nexon/cached";
 import { summarizeMatch, type MatchSummary } from "@/lib/nexon/summary";
 import { computeMatchPerfStats, diagnoseMatchPerf } from "@/lib/match/diagnosis";
 import { TONE_BG, TONE_TEXT } from "@/lib/diagnosis/tone";
@@ -14,13 +15,13 @@ import { TONE_BG, TONE_TEXT } from "@/lib/diagnosis/tone";
 export default async function HeroBadges({
   ouid,
   nickname,
-  cacheOnly = false,
+  cacheMode,
 }: {
   ouid: string;
   nickname: string;
-  cacheOnly?: boolean;
+  cacheMode: MatchCacheMode;
 }) {
-  const recent = await getRecentMatchDetails(ouid, 50, 30, cacheOnly).catch(() => null);
+  const recent = await getRecentMatchDetails(ouid, 50, 30, cacheMode).catch(() => null);
   if (!recent) return null;
 
   const summaries = recent.details

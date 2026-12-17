@@ -17,7 +17,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ nickname
   const matchType = MATCH_TABS.find((t) => t.type === typeParam)?.type ?? MATCH_TABS[0].type;
   try {
     const ouid = await getOuid(nickname);
-    const { listOk, details } = await getRecentMatchDetails(ouid, matchType, 30);
+    const { listOk, details } = await getRecentMatchDetails(ouid, matchType, 30, 'store');
     const report = aggregateReport(details, ouid);
     return ok({ matchType, listOk, report, insights: report.played > 0 ? reportInsights(report) : [] });
   } catch (err) {

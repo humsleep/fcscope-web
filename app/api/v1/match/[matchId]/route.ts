@@ -79,7 +79,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ matchId:
   const me = new URL(req.url).searchParams.get('me');
   let detail;
   try {
-    detail = await getMatchDetailCached(matchId);
+    detail = await getMatchDetailCached(matchId, 'store');
   } catch (err) {
     if (err instanceof NexonApiError && err.code === 'OPENAPI00003')
       return apiError('not_found', '매치를 찾을 수 없어요.', 404);
