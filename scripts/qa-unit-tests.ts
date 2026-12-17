@@ -17,6 +17,7 @@ import { verdictFromRating, verdictFromMatch } from '../lib/verdict';
 import { rateLimit, clientIp } from '../lib/security/rate-limit';
 import { hashIp, clientIpFrom } from '../lib/security/ip-hash';
 import { getPositionLabel } from '../lib/nexon/meta';
+import { pickSchedule, parseScheduleInput, type ScheduleRow } from '../lib/schedule';
 import { baseLabelOfCode, assignByPosition, bestFormationId } from '../lib/squad/assign';
 import { MATCH_RULES, computeMatchPerfStats, diagnoseMatchPerf } from '../lib/match/diagnosis';
 import { topPickIdsByLine, isTopPick } from '../lib/meta/picks';
@@ -1355,6 +1356,25 @@ void (async () => {
   const shot = (result: number) => ({ result } as unknown as import('../lib/nexon/types').ShootDetail);
   eq(detectGoalCode([{ shots: [3, 3, 1, 2, 2].map(shot), goals: 3 }, { shots: [3, 3, 1, 1, 1, 1, 2].map(shot), goals: 2 }]), 3, 'detectGoalCode: 자책골 경기에서도 3');
   eq(detectGoalCode([{ shots: [1, 2].map(shot), goals: 0 }]), 3, 'detectGoalCode: 무득점 경기는 3(아무 슛도 골로 칠하지 않음)');
+}
+
+// ── 피온 일정: 진행 중 먼저(마감 임박 순), 예정은 시작 순, 끝난 것·먼 미래는 빼기 ──
+{
+  const now = Date.parse('2026-12-17T12:00:00Z');
+  const h = (n: number) => new Date(now + n * 3_600_000).toISOString();
+  const row = (id: number, start: number, end: number | null): ScheduleRow =>
+    ({ id, kind: 'event', title: `e${id}`, detail: null, code: null, link: null, starts_at: h(start), ends_at: end === null ? null : h(end) });
+  const ids = (rows: ScheduleRow[]) => pickSchedule(rows, now).map((i) => i.id);
+  eq(ids([row(1, -48, -1), row(2, -10, 100), row(3, -5, 5), row(4, 24, 48), row(5, 2, null), row(6, 24 * 20, null)]), [3, 2, 5, 4], 'schedule: 진행 중(마감 순) → 예정(시작 순)');
+  eq(ids([row(7, -23, null), row(8, -25, null)]), [7], 'schedule: 끝 없음은 시작+하루');
+  eq(pickSchedule([row(9, -1, null)], now)[0].endsAt, h(23), 'schedule: endsAt 을 채워 내려준다');
+
+  const ok = parseScheduleInput({ kind: 'coupon', title: ' 쿠폰 ', code: 'FCO2026', startsAt: h(0), endsAt: h(24), link: 'https://fconline.nexon.com/news' });
+  eq(ok.ok && ok.row.title, '쿠폰', 'schedule input: 앞뒤 공백 제거');
+  eq(parseScheduleInput({ kind: 'coupon', title: 'x', startsAt: h(0) }).ok, false, 'schedule input: 쿠폰은 코드 필수');
+  eq(parseScheduleInput({ kind: 'event', title: 'x', startsAt: h(5), endsAt: h(1) }).ok, false, 'schedule input: 끝이 시작보다 빠름');
+  eq(parseScheduleInput({ kind: 'event', title: 'x', startsAt: h(0), link: 'javascript:alert(1)' }).ok, false, 'schedule input: https 링크만');
+  eq(parseScheduleInput({ kind: 'party', title: 'x', startsAt: h(0) }).ok, false, 'schedule input: 모르는 종류');
 }
 
 // ── 푸시: 댓글 수신자 · 즐겨찾기 하이라이트 · 새 클래스 ──

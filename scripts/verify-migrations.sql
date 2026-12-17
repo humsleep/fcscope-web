@@ -112,7 +112,10 @@ with checks(migration, object, ok) as (values
   ('0026 match_cache_idx', 'index match_cache_created_at_idx',
     exists(select 1 from pg_indexes where schemaname='public' and indexname='match_cache_created_at_idx')),
   ('0027 db_size_guard',   'function match_cache_guard',  to_regprocedure('public.match_cache_guard()') is not null),
-  ('0027 db_size_guard',   'function db_size_bytes',      to_regprocedure('public.db_size_bytes()') is not null)
+  ('0027 db_size_guard',   'function db_size_bytes',      to_regprocedure('public.db_size_bytes()') is not null),
+
+  -- 0028 피온 일정
+  ('0028 schedule',        'table schedule_items',        to_regclass('public.schedule_items') is not null)
 )
 select
   case when ok then '✅ OK' else '❌ 미실행' end as status,

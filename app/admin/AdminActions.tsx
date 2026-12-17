@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { SCHEDULE_KINDS, SCHEDULE_KIND_LABEL, type ScheduleKind } from '@/lib/schedule';
 
 export function ModerateButtons({
   targetType,
@@ -269,6 +270,121 @@ export function NoticeForm({ current }: { current: string | null }) {
           게시
         </button>
       </div>
+      {msg && <p className="mt-2 text-[13px] text-accent">{msg}</p>}
+    </div>
+  );
+}
+
+const KIND_OPTIONS: { value: ScheduleKind; label: string }[] = SCHEDULE_KINDS.map((k) => ({ value: k, label: SCHEDULE_KIND_LABEL[k] }));
+
+/** 피온 일정(앱 홈 "오늘의 피온") — 등록과 삭제. 시각은 운영자 브라우저 시간대(KST)로 입력한다. */
+export function ScheduleForm({ items }: { items: { id: number; kind: ScheduleKind; title: string; code: string | null; startsAt: string; endsAt: string | null }[] }) {
+  const router = useRouter();
+  const [kind, setKind] = useState<ScheduleKind>('event');
+  const [title, setTitle] = useState('');
+  const [detail, setDetail] = useState('');
+  const [code, setCode] = useState('');
+  const [link, setLink] = useState('');
+  const [startsAt, setStartsAt] = useState('');
+  const [endsAt, setEndsAt] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  // datetime-local 값은 시간대가 없다 — 브라우저 시간대로 읽어 ISO 로 보낸다.
+  const iso = (v: string) => (v ? new Date(v).toISOString() : null);
+
+  const add = async () => {
+    if (busy || !title.trim() || !startsAt) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch('/api/admin/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind, title, detail, code, link, startsAt: iso(startsAt), endsAt: iso(endsAt) }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error ?? '실패');
+      setTitle('');
+      setDetail('');
+      setCode('');
+      setLink('');
+      setMsg('일정을 등록했어요. 앱에는 최대 5분 뒤 보여요.');
+      router.refresh();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : '실패');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id: number) => {
+    if (!window.confirm('이 일정을 삭제할까요?')) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/admin/schedule?id=${id}`, { method: 'DELETE' });
+      if (res.ok) router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fmt = (s: string) => new Date(s).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const input = 'rounded-lg border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-accent';
+
+  return (
+    <div>
+      {items.length > 0 && (
+        <ul className="space-y-1.5">
+          {items.map((it) => (
+            <li key={it.id} className="flex items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-sm">
+              <span className="flex-none rounded bg-accent/15 px-1.5 py-0.5 text-[12px] font-bold text-accent">{SCHEDULE_KIND_LABEL[it.kind]}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {it.title}
+                {it.code && <span className="ml-1 text-muted">({it.code})</span>}
+              </span>
+              <span className="flex-none text-[12px] text-muted">
+                {fmt(it.startsAt)}
+                {it.endsAt && ` ~ ${fmt(it.endsAt)}`}
+              </span>
+              <button onClick={() => remove(it.id)} disabled={busy} className="flex-none text-[13px] font-semibold text-lose">
+                삭제
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 flex gap-2">
+        <select value={kind} onChange={(e) => setKind(e.target.value as ScheduleKind)} className={`${input} flex-none`}>
+          {KIND_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <input value={title} onChange={(e) => setTitle(e.target.value.slice(0, 80))} placeholder="제목 (예: 주말 접속 이벤트)" className={`${input} min-w-0 flex-1`} />
+      </div>
+      <input value={detail} onChange={(e) => setDetail(e.target.value.slice(0, 300))} placeholder="설명(선택, 보상 등)" className={`${input} mt-2 w-full`} />
+      <div className="mt-2 flex gap-2">
+        <input value={code} onChange={(e) => setCode(e.target.value.slice(0, 40))} placeholder={kind === 'coupon' ? '쿠폰 코드(필수)' : '쿠폰 코드(쿠폰만)'} className={`${input} min-w-0 flex-1`} />
+        <input value={link} onChange={(e) => setLink(e.target.value.slice(0, 300))} placeholder="공식 공지 링크(https, 선택)" className={`${input} min-w-0 flex-1`} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+        <label className="flex items-center gap-1.5">
+          시작 <input type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} className={input} />
+        </label>
+        <label className="flex items-center gap-1.5">
+          끝 <input type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} className={input} />
+        </label>
+        <button
+          onClick={add}
+          disabled={busy || !title.trim() || !startsAt || (kind === 'coupon' && !code.trim())}
+          className="ml-auto flex-none rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accent-ink disabled:opacity-50"
+        >
+          등록
+        </button>
+      </div>
+      <p className="mt-2 text-[12px] text-muted">끝을 비우면 시작부터 하루짜리예요. 끝난 일정은 앱에서 자동으로 빠져요.</p>
       {msg && <p className="mt-2 text-[13px] text-accent">{msg}</p>}
     </div>
   );

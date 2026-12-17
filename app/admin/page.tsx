@@ -5,7 +5,8 @@ import { createClient } from '@/lib/supabase/server';
 import { getAdmin } from '@/lib/supabase/admin';
 import { isAdminEmail } from '@/lib/admin-auth';
 import { formatRelativeKr } from '@/lib/format';
-import { ModerateButtons, NoticeForm, SeedForm, PauseToggle } from './AdminActions';
+import { ModerateButtons, NoticeForm, SeedForm, PauseToggle, ScheduleForm } from './AdminActions';
+import type { ScheduleKind } from '@/lib/schedule';
 
 export const metadata: Metadata = {
   title: '운영',
@@ -141,6 +142,30 @@ export default async function AdminPage() {
     // 테이블 미생성 등 — 빈 화면으로
   }
 
+  // 피온 일정 — 끝나지 않은 것만(끝 시각이 없으면 시작+하루라 하루 전 시작분까지 넉넉히)
+  let schedule: { id: number; kind: ScheduleKind; title: string; code: string | null; startsAt: string; endsAt: string | null }[] = [];
+  try {
+    const nowDate = new Date();
+    const now = nowDate.toISOString();
+    const dayAgo = new Date(nowDate.getTime() - 86_400_000).toISOString();
+    const { data } = await db
+      .from('schedule_items')
+      .select('id, kind, title, code, starts_at, ends_at')
+      .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${dayAgo})`)
+      .order('starts_at', { ascending: true })
+      .limit(50);
+    schedule = (data ?? []).map((r) => ({
+      id: r.id as number,
+      kind: r.kind as ScheduleKind,
+      title: r.title as string,
+      code: (r.code as string | null) ?? null,
+      startsAt: r.starts_at as string,
+      endsAt: (r.ends_at as string | null) ?? null,
+    }));
+  } catch {
+    // 0028 미실행 — 빈 목록
+  }
+
   // 서버 환경변수 점검 (관리자 전용 · 존재 여부만). 앱 출시 준비에서 "넣었는지" 확인이 가장 자주 막힌다.
   const has = (v?: string) => Boolean(v && v.trim());
   const apnsKey = process.env.APNS_PRIVATE_KEY ?? '';
@@ -206,6 +231,16 @@ export default async function AdminPage() {
         </h2>
         <div className="mt-3">
           <NoticeForm current={currentNotice} />
+        </div>
+      </section>
+
+      {/* 피온 일정 — 앱 홈 "오늘의 피온" */}
+      <section className="panel mt-4 p-5">
+        <h2 className="scoreboard text-sm font-bold tracking-[0.2em] text-muted">
+          피온 일정 (앱 홈)
+        </h2>
+        <div className="mt-3">
+          <ScheduleForm items={schedule} />
         </div>
       </section>
 
