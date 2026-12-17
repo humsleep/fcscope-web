@@ -63,7 +63,7 @@ export function pickSchedule(rows: ScheduleRow[], now = Date.now()): ScheduleIte
       detail: r.detail,
       code: r.code,
       link: r.link,
-      startsAt: r.starts_at,
+      startsAt: new Date(r.starts_at).toISOString(),
       endsAt: new Date(end).toISOString(),
     }));
 }
