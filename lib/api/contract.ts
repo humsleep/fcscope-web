@@ -1,7 +1,7 @@
 /**
  * 앱이 디코딩하는 JSON 응답 계약 (파괴적 변경 감지용).
  *
- * 왜 필요한가 — iOS 앱(github.com/humsleep/fcscope)은 이 응답들을 `Models.swift` 로 그대로
+ * 왜 필요한가 — iOS 앱(github.com/humsleep/fcscope-app)은 이 응답들을 `Models.swift` 로 그대로
  * 디코딩하며 **버전 협상이 없다**. 앱스토어에 나간 구버전은 몇 달씩 살아 있고 심사 때문에
  * 즉시 고칠 수도 없어서, 필드를 지우거나 이름·타입을 바꾸면 그 순간 배포된 앱이 깨진다.
  * Swift 의 `Decodable` 은 필수 필드가 하나만 없어도 **응답 전체 디코딩이 실패**한다.

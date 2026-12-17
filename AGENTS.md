@@ -14,7 +14,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 - **이름**: FC Online Lab (가칭) — FC온라인 유저를 위한 데이터 도구 + 커뮤니티
 - **운영자**: humsleep — Boheme BlogLab(bohemebloglab.com)과 동일 운영자
-- **저장소**: https://github.com/humsleep/fconline (웹) — **iOS 앱은 별도 저장소**(`fcscope-ios`)
+- **저장소**: https://github.com/humsleep/fcscope-web (웹) — **iOS 앱은 별도 저장소**(`fcscope-app`)
 - **배포**: Cloudflare Workers (`npm run deploy` · 절차는 `docs/WORKERS.md`)
 
 ### 핵심 컨셉 (차별화)
@@ -75,7 +75,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
   `/api/player-image/:spid` 프록시는 **폴백으로만** 남아 있다 — 새 코드에서 기본 경로로 쓰지 말 것.
   프록시를 기본으로 쓰던 2026-09 이전 구조가 Vercel Hobby 한도를 넘겨 계정 전체를 멈춰 세웠다
   (Origin Transfer 19.5GB/10GB, 함수 호출 1M/1M — 전적 화면 1회당 0.9~1.3MB). 경위는 `docs/CLOUDFLARE.md`.
-- **iOS 앱은 별도 저장소**(https://github.com/humsleep/fcscope, SwiftUI). 이 저장소는 앱의 **백엔드**만
+- **iOS 앱은 별도 저장소**(https://github.com/humsleep/fcscope-app, SwiftUI). 이 저장소는 앱의 **백엔드**만
   담당한다 — `app/api/v1/*`, `lib/api/v1.ts`, `lib/push/*`(APNs), `app/api/me/delete/`,
   `app/.well-known/apple-app-site-association/`, `app/app-ads.txt/`.
   `lib/supabase/server.ts` 가 쿠키(웹)와 Bearer JWT(앱)를 함께 받는다.
